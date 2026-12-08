@@ -14,6 +14,7 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="theme-color" content="#0e0d0c">
+<script>try { const t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <title>aiam.pics</title>
 <meta name="description" content="Photographs by aiam.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -107,7 +108,7 @@ h1 .dot { color: var(--edge); }
 }
 /* a print in the developer tray: pale and flat until it scrolls into view, then deepens to full colour */
 .frame img.latent { opacity: .55; filter: brightness(1.2) contrast(.8) saturate(.35); }
-.frame button:hover img { transform: scale(1.025); filter: saturate(1); }
+.frame button:hover img { transform: scale(1.015); filter: saturate(1) brightness(1.04); }
 figcaption { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-variant-numeric: tabular-nums; text-transform: uppercase; letter-spacing: .1em; font-size: 11px; }
 figcaption .n { color: var(--edge); }
 
@@ -146,9 +147,13 @@ footer a:hover, footer a:focus-visible { text-decoration: underline; }
 .frame button { position: relative; }
 .badge {
   position: absolute; top: 10px; right: 10px; z-index: 1;
-  padding: 4px 7px; font-size: 10px; letter-spacing: .1em; text-transform: uppercase;
-  color: #f4efe8; background: rgba(12, 11, 10, .62); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
-  font-variant-numeric: tabular-nums; pointer-events: none;
+  font-size: 10px; letter-spacing: .1em; text-transform: uppercase;
+  color: #fff; font-weight: 500; text-shadow: 0 0 2px rgba(0, 0, 0, .8), 0 0 6px rgba(0, 0, 0, .55), 0 0 14px rgba(0, 0, 0, .4);
+  font-variant-numeric: tabular-nums; pointer-events: none; transition: opacity .3s ease;
+}
+@media (hover: hover) {
+  .badge { opacity: .85; }
+  .frame button:hover .badge, .frame button:focus-visible .badge { opacity: 1; }
 }
 
 /* viewer */
@@ -202,7 +207,7 @@ footer a:hover, footer a:focus-visible { text-decoration: underline; }
   .sheet { gap: 8px; }
   .frame { margin-bottom: 16px; gap: 6px; }
   figcaption { font-size: 10.5px; letter-spacing: .05em; }
-  .badge { top: 6px; right: 6px; padding: 3px 5px; font-size: 9px; }
+  .badge { top: 7px; right: 8px; font-size: 9.5px; }
 }
 @media (max-width: 520px) { .lb .ctl { padding: 8px 10px; } .pos { display: none; } .mid { gap: 10px; } .mini { width: 26vw; } }
 @media (prefers-reduced-motion: reduce) {
@@ -217,7 +222,7 @@ footer a:hover, footer a:focus-visible { text-decoration: underline; }
 <div class="wrap">
   <header>
     <h1>aiam<span class="dot">.</span></h1>
-    <div class="meta"><span>Photographs</span><span><b id="nPosts"></b> posts · <b id="nFrames"></b> frames</span><span id="span"></span><span class="sort" role="group" aria-label="Order photos by"><button type="button" data-sort="date" aria-pressed="true">Date</button><button type="button" data-sort="colour" aria-pressed="false">Colour</button></span></div>
+    <div class="meta"><span>Photographs</span><span><b id="nPosts"></b> posts · <b id="nFrames"></b> frames</span><span id="span"></span><span class="sort" role="group" aria-label="Order photos by"><button type="button" data-sort="date" aria-pressed="true">Date</button><button type="button" data-sort="colour" aria-pressed="false">Colour</button></span><span class="sort" role="group" aria-label="Theme"><button type="button" data-theme-set="light" aria-pressed="false">Light</button><button type="button" data-theme-set="dark" aria-pressed="false">Dark</button></span></div>
   </header>
 
   <main class="sheet" id="sheet"></main>
@@ -411,12 +416,25 @@ window.addEventListener("resize", () => layout());
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 function sortBy(mode, animate) {
   order = mode === "colour" ? [...frames].sort((a, b) => a.hueKey - b.hueKey) : frames;
-  document.querySelectorAll(".sort button").forEach(b => b.setAttribute("aria-pressed", b.dataset.sort === mode));
+  document.querySelectorAll("[data-sort]").forEach(b => b.setAttribute("aria-pressed", b.dataset.sort === mode));
   const apply = () => { sheet.classList.toggle("by-colour", mode === "colour"); layout(true); };
   if (animate && document.startViewTransition && !reduceMotion) document.startViewTransition(apply); else apply();
   try { localStorage.setItem("sort", mode); } catch (e) {}
 }
-document.querySelectorAll(".sort button").forEach(b => b.addEventListener("click", () => sortBy(b.dataset.sort, true)));
+document.querySelectorAll("[data-sort]").forEach(b => b.addEventListener("click", () => sortBy(b.dataset.sort, true)));
+
+// Light / Dark. Follows the system until one is picked; the choice is remembered.
+const themeMeta = document.querySelector('meta[name="theme-color"]');
+function setTheme(t, save) {
+  if (t) document.documentElement.dataset.theme = t;
+  const shown = t || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+  document.querySelectorAll("[data-theme-set]").forEach(b => b.setAttribute("aria-pressed", b.dataset.themeSet === shown));
+  themeMeta.content = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+  if (save) try { localStorage.setItem("theme", t); } catch (e) {}
+}
+document.querySelectorAll("[data-theme-set]").forEach(b => b.addEventListener("click", () => setTheme(b.dataset.themeSet, true)));
+setTheme(document.documentElement.dataset.theme, false);
+matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => setTheme(document.documentElement.dataset.theme, false));
 let saved = "date";
 try { saved = localStorage.getItem("sort") || "date"; } catch (e) {}
 sortBy(saved === "colour" ? "colour" : "date", false);
@@ -458,7 +476,9 @@ function showPost(i, startAt = 0) {
   post = (i + total) % total;
   const p = POSTS[post];
   if (location.hash !== "#" + p.id) history.replaceState(null, "", "#" + p.id);
+  const switching = track.children.length > 0;   // moving between posts, not opening the viewer
   track.replaceChildren(...p.items.map(slideEl));
+  if (switching && !reduceMotion) track.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: "ease-out" });
   dots.replaceChildren(...p.items.map((_, k) => {
     const b = document.createElement("button");
     b.type = "button"; b.setAttribute("aria-label", `Frame ${k + 1} of ${p.items.length}`);
