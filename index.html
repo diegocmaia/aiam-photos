@@ -101,6 +101,9 @@ h1 .dot { color: var(--edge); }
   outline-offset: 3px;
 }
 .frame button:focus-visible { outline: 2px solid var(--edge); }
+/* on closing the viewer, the photo you were looking at is ringed in amber for a moment, then the ring fades */
+.frame button.returned { outline: 2px solid transparent; animation: returned 1.8s ease-out; }
+@keyframes returned { 0%, 40% { outline-color: var(--edge); } 100% { outline-color: transparent; } }
 .frame img {
   display: block; width: 100%; height: auto; max-width: 100%;
   transition: transform .9s cubic-bezier(.2,.7,.1,1), filter 1s cubic-bezier(.25,.6,.2,1), opacity .6s ease;
@@ -211,6 +214,7 @@ footer a:hover, footer a:focus-visible { text-decoration: underline; }
 }
 @media (max-width: 520px) { .lb .ctl { padding: 8px 10px; } .pos { display: none; } .mid { gap: 10px; } .mini { width: 26vw; } }
 @media (prefers-reduced-motion: reduce) {
+  .frame button.returned { animation-timing-function: steps(1, end); }   /* ring shows, then simply goes */
   .frame img, .lb { transition: none; animation: none; }
   ::view-transition-group(*) { animation: none; }
   .track { scroll-behavior: auto; }
@@ -387,7 +391,7 @@ const frames = POSTS.map((p, i) => {
   fig.className = "frame";
   fig.innerHTML = `<button type="button" style="background:${colour}" aria-label="Open post from ${fmt(p.date)}${n > 1 ? ", " + n + " frames" : ""}">${badge}<img src="photos/grid/${name}-1000.webp" srcset="photos/grid/${name}-600.webp 600w, photos/grid/${name}-1000.webp 1000w" sizes="(max-width: 1040px) 50vw, 460px" width="${w}" height="${h}" alt="${esc(alt || "Photograph")}, ${fmt(p.date)}" loading="${i < 6 ? "eager" : "lazy"}" decoding="async"></button>
     <figcaption><span class="n"><span class="chip" style="background:${colour}"></span>${frameNo(i)}</span><span>${fmt(p.date)}</span></figcaption>`;
-  fig.querySelector("button").addEventListener("click", () => open(i));
+  fig.querySelector("button").addEventListener("click", e => open(i, e.currentTarget));
   fig.ratio = h / w;
   fig.hueKey = hueKey(colour);
   fig.style.viewTransitionName = "f" + i;
@@ -536,13 +540,20 @@ track.addEventListener("touchend", e => {
 // Each post has its own link (#<post id>), so a single photo can be shared.
 // Opening from the grid adds a history entry, so the phone's back gesture closes the viewer.
 let pushed = false;
-function open(i) {
-  if (!pushed) { history.pushState(null, "", "#" + POSTS[i].id); pushed = true; }
+// opener: what was clicked to open the viewer (Safari doesn't focus buttons on click, so it's passed in)
+let opener = null;
+function open(i, from) {
+  opener = from || null;
+  if (!pushed) {
+    history.scrollRestoration = "manual";   // set on the grid's own entry: closing goes back to it, and the browser mustn't undo our scroll
+    history.pushState(null, "", "#" + POSTS[i].id); pushed = true;
+  }
   show(i);
 }
+let openedAt = 0;   // the post the viewer was opened on
 function show(i) {
   if (lb.hidden) {
-    lastFocus = document.activeElement;
+    lastFocus = opener || document.activeElement; openedAt = i; opener = null;
     lb.hidden = false; document.body.style.overflow = "hidden";
   }
   showPost(i, 0);
@@ -552,7 +563,27 @@ function hide() {
   track.querySelectorAll("video").forEach(v => v.pause());
   lb.hidden = true; document.body.style.overflow = "";
   track.replaceChildren();
-  lastFocus && lastFocus.focus();
+  returnTo(post);
+  setTimeout(() => { history.scrollRestoration = "auto"; }, 0);
+}
+// Closing lands back on the photo you were last looking at. If you never left the post you opened,
+// focus goes back to where you opened it from (a grid photo or a timeline stripe).
+function returnTo(i) {
+  const back = lastFocus && lastFocus.closest && lastFocus.closest(".frame button, .strip button");
+  if (i === openedAt && back) { back.focus({ preventScroll: true }); if (back.closest(".strip")) return; }
+  const btn = frames[i].querySelector("button");
+  if (document.activeElement !== btn) btn.focus({ preventScroll: true });
+  const r = btn.getBoundingClientRect(), offscreen = r.bottom < 0 || r.top > innerHeight;
+  if (offscreen) btn.scrollIntoView({ block: "center", behavior: reduceMotion ? "auto" : "smooth" });
+  if (btn.matches(":focus-visible")) return;   // keyboard users already see the focus ring
+  const ring = () => {
+    btn.classList.remove("returned"); void btn.offsetWidth; btn.classList.add("returned");
+    btn.addEventListener("animationend", () => btn.classList.remove("returned"), { once: true });
+  };
+  if (offscreen && !reduceMotion) {   // ring once the scroll has settled
+    let done = false; const go = () => { if (!done) { done = true; ring(); } };
+    addEventListener("scrollend", go, { once: true }); setTimeout(go, 900);
+  } else ring();
 }
 function close() {
   if (pushed) { pushed = false; history.back(); return; }   // popstate hides the viewer
@@ -580,7 +611,7 @@ function route() {
     b.addEventListener("mouseenter", show); b.addEventListener("focus", show);
     b.addEventListener("mouseleave", () => { now.textContent = idle; });
     b.addEventListener("blur", () => { now.textContent = idle; });
-    b.addEventListener("click", () => open(i));
+    b.addEventListener("click", () => open(i, b));
     strip.appendChild(b);
     stripBtns[i] = b;
     const m = document.createElement("span");
